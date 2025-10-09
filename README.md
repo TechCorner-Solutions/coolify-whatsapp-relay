@@ -3,8 +3,7 @@
 [![Build](https://github.com/cristian-ist/coolify-whatsapp-relay/actions/workflows/build.yml/badge.svg)](https://github.com/cristian-ist/coolify-whatsapp-relay/actions)
 [![Docker Pulls](https://img.shields.io/docker/pulls/cristian-ist/coolify-whatsapp-relay.svg?logo=docker&label=pulls)](https://hub.docker.com/r/cristian-ist/coolify-whatsapp-relay)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/cristian-ist/cristian-ist?utm_source=oss&utm_medium=github&utm_campaign=cristian-ist%2Fcristian-ist&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)
-
+![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/cristian-ist/coolify-whatsapp-relay?utm_source=oss&utm_medium=github&utm_campaign=cristian-ist%2Fcoolify-whatsapp-relay&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)
 A lightweight Node.js microservice that forwards **Coolify notifications** (webhooks) directly to **WhatsApp chats or groups** using the official **WhatsApp Cloud API (Meta)**.
 
 ---
