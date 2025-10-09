@@ -1,0 +1,187 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "release-*"
+
+permissions:
+  contents: write       # necesar pentru a crea release-ul
+  packages: write       # necesar dacă împingi pe GHCR
+  actions: read
+
+env:
+  NODE_VERSION: "20"
+  # ——— Docker targets (setați în repo Variables dacă doriți)
+  DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'your-dockerhub-username/coolify-whatsapp-relay' }}
+  GHCR_IMAGE: ${{ vars.GHCR_IMAGE || format('ghcr.io/{0}/{1}', github.repository_owner, 'coolify-whatsapp-relay') }}
+
+jobs:
+  package:
+    name: Build & Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: |
+          if [ -f tsconfig.json ]; then
+            npm run build
+          else
+            echo "No tsconfig.json found — skipping build step."
+          fi
+
+      - name: Prepare artifacts directory
+        run: |
+          mkdir -p release_bundle
+          cp -r dist release_bundle/ || true
+          cp -f package.json package-lock.json release_bundle/
+          cp -f Dockerfile docker-compose.yml release_bundle/ || true
+          cp -f README.md LICENSE release_bundle/ || true
+          # Adaugă un .env.example minim, dacă nu există deja
+          if [ ! -f .env.example ]; then
+            {
+              printf 'WEBHOOK_TOKEN=super-secret-token\n'
+              printf 'WHATSAPP_ACCESS_TOKEN=EAAG...\n'
+              printf 'WHATSAPP_PHONE_NUMBER_ID=123456789012345\n'
+              printf 'WHATSAPP_TO_DEFAULT=+40700111222\n'
+              printf 'WHATSAPP_TEMPLATE_NAME=coolify_alert\n'
+              printf 'WHATSAPP_TEMPLATE_LANG=ro\n'
+              printf 'PORT=8080\n'
+            } > .env.example
+          fi
+          cp -f .env.example release_bundle/
+
+      - name: Create tar.gz bundle
+        run: |
+          VERSION="${GITHUB_REF##*/}"
+          tar -czf "coolify-whatsapp-relay_${VERSION}.tar.gz" -C release_bundle .
+          echo "ASSET_NAME=coolify-whatsapp-relay_${VERSION}.tar.gz" >> $GITHUB_ENV
+
+      - name: Upload artifact (CI archive)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET_NAME }}
+          path: ${{ env.ASSET_NAME }}
+
+  docker:
+    name: Docker Build & Push (Docker Hub + GHCR)
+    runs-on: ubuntu-latest
+    needs: [package]
+
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [ dockerhub, ghcr ]  # comentează unul dacă nu-l folosești
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract version
+        id: vars
+        run: |
+          REF="${GITHUB_REF##*/}"
+          # curăță prefixul v din v1.2.3 -> 1.2.3
+          CLEAN="${REF#v}"
+          echo "version=${CLEAN}" >> $GITHUB_OUTPUT
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Login Docker Hub
+      - name: Login to Docker Hub
+        if: matrix.registry == 'dockerhub'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Login GHCR
+      - name: Login to GHCR
+        if: matrix.registry == 'ghcr'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker Metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ${{ matrix.registry == 'dockerhub' && env.DOCKERHUB_IMAGE || env.GHCR_IMAGE }}
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.version }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=${{ github.repositoryUrl }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.vars.outputs.version }}
+
+      - name: Build & Push (multi-arch)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=registry,ref=${{ matrix.registry == 'dockerhub' && env.DOCKERHUB_IMAGE || env.GHCR_IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ matrix.registry == 'dockerhub' && env.DOCKERHUB_IMAGE || env.GHCR_IMAGE }}:buildcache,mode=max
+
+      - name: Export image digests
+        run: |
+          echo "DIGESTS<<EOF" >> $GITHUB_ENV
+          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+  github_release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [package, docker]
+
+    steps:
+      - name: Download packaged artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.ASSET_NAME || '' }}
+        continue-on-error: true
+
+      - name: Try to locate asset if output not wired
+        id: find_asset
+        run: |
+          # fallback: find .tar.gz in workspace
+          FILE="$(ls -1 *.tar.gz 2>/dev/null | head -n1 || true)"
+          if [ -n "$FILE" ]; then
+            echo "asset=$FILE" >> $GITHUB_OUTPUT
+          else
+            echo "No .tar.gz found; continuing without asset."
+          fi
+
+      - name: Create Release (with auto notes) & Upload Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ steps.find_asset.outputs.asset }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
