@@ -54,15 +54,15 @@ jobs:
           cp -f README.md LICENSE release_bundle/ || true
           # Adaugă un .env.example minim, dacă nu există deja
           if [ ! -f .env.example ]; then
-            cat > .env.example <<'EOF'
-WEBHOOK_TOKEN=super-secret-token
-WHATSAPP_ACCESS_TOKEN=EAAG...
-WHATSAPP_PHONE_NUMBER_ID=123456789012345
-WHATSAPP_TO_DEFAULT=+40700111222
-WHATSAPP_TEMPLATE_NAME=coolify_alert
-WHATSAPP_TEMPLATE_LANG=ro
-PORT=8080
-EOF
+            {
+              printf 'WEBHOOK_TOKEN=super-secret-token\n'
+              printf 'WHATSAPP_ACCESS_TOKEN=EAAG...\n'
+              printf 'WHATSAPP_PHONE_NUMBER_ID=123456789012345\n'
+              printf 'WHATSAPP_TO_DEFAULT=+40700111222\n'
+              printf 'WHATSAPP_TEMPLATE_NAME=coolify_alert\n'
+              printf 'WHATSAPP_TEMPLATE_LANG=ro\n'
+              printf 'PORT=8080\n'
+            } > .env.example
           fi
           cp -f .env.example release_bundle/
 
