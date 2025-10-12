@@ -1,85 +1,102 @@
-import "dotenv/config";
-import express from "express";
-import helmet from "helmet";
-import morgan from "morgan";
-import { sendWhatsAppTemplate, sendWhatsAppText } from "./whatsapp.js";
-import {
-    buildTextFromCoolify,
-    resolveToNumber,
-    CoolifyPayload,
-} from "./mapper.js";
+import express, { Request, Response } from "express";
+import dotenv from "dotenv";
+import crypto from "crypto";
+import axios from "axios";
+
+dotenv.config();
 
 const app = express();
-app.use(helmet());
-app.use(express.json({ limit: "1mb" }));
-app.use(morgan("combined"));
+const PORT = process.env.PORT || 3000;
+const VERIFY_TOKEN = process.env.VERIFY_TOKEN!;
+const WABA_TOKEN = process.env.WABA_TOKEN!;
+const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID!;
+const APP_SECRET = process.env.APP_SECRET; // opțional
 
-const PORT = Number(process.env.PORT || 8080);
-const WEBHOOK_TOKEN = process.env.WEBHOOK_TOKEN!;
-const WHATSAPP_ACCESS_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN!;
-const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID!;
-const WHATSAPP_TO_DEFAULT = process.env.WHATSAPP_TO_DEFAULT || "";
-const DEFAULT_TEMPLATE_NAME = process.env.WHATSAPP_TEMPLATE_NAME || "";
-const DEFAULT_TEMPLATE_LANG = process.env.WHATSAPP_TEMPLATE_LANG || "en_US";
+// păstrăm raw body pt. validarea semnăturii
+app.use(
+    express.json({
+        verify: (req: any, _res, buf) => {
+            req.rawBody = buf;
+        },
+    })
+);
 
-// Securizare simplă: Authorization: Bearer <WEBHOOK_TOKEN>
-app.use((req, res, next) => {
-    const auth = req.headers.authorization || "";
-    const expected = `Bearer ${WEBHOOK_TOKEN}`;
-    if (!WEBHOOK_TOKEN || auth === expected) return next();
-    return res.status(401).json({ error: "Unauthorized" });
+// --- GET /webhook -> verificare (hub.challenge)
+app.get("/webhook", (req: Request, res: Response) => {
+    const mode = req.query["hub.mode"];
+    const token = req.query["hub.verify_token"];
+    const challenge = req.query["hub.challenge"];
+
+    if (mode === "subscribe" && token === VERIFY_TOKEN) {
+        return res.status(200).send(challenge);
+    }
+    return res.sendStatus(403);
 });
 
-// Healthcheck
-app.get("/health", (_req, res) => {
-    res.json({ ok: true });
-});
+// --- POST /webhook -> primire evenimente
+app.post("/webhook", (req: any, res: Response) => {
+    // (opțional) validăm semnătura X-Hub-Signature-256
+    if (APP_SECRET) {
+        const signature = req.get("x-hub-signature-256") || "";
+        const expected =
+            "sha256=" +
+            crypto.createHmac("sha256", APP_SECRET).update(req.rawBody).digest("hex");
+        if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+            console.warn("Semnătură invalidă");
+            return res.sendStatus(401);
+        }
+    }
 
-// Webhook Coolify → WhatsApp
-app.post("/webhook/coolify", async (req, res) => {
-    const payload = (req.body || {}) as CoolifyPayload;
+    // răspundem imediat către Meta
+    res.sendStatus(200);
 
+    // logica ta: extragem mesaje și răspundem/route-uim mai departe
     try {
-        const wantsGroup = payload.recipient_type === "group" || !!payload.group_id;
-        const to = wantsGroup ? (payload.group_id as string) : resolveToNumber(payload, WHATSAPP_TO_DEFAULT);
+        const entry = req.body?.entry?.[0];
+        const change = entry?.changes?.[0];
+        const value = change?.value;
 
-        if (!to) {
-            return res.status(400).json({ error: "Missing 'to' (phone) or 'group_id'." });
+        const messages = value?.messages;
+        if (Array.isArray(messages)) {
+            for (const msg of messages) {
+                const from = msg.from; // wa_id al expeditorului
+                const text = msg.text?.body || "";
+
+                console.log("Mesaj primit de la", from, ":", text);
+
+                // exemplu: eco-reply
+                if (text) {
+                    sendText(from, `Am primit: ${text}`).catch((e) =>
+                        console.error("Eroare la trimitere raspuns:", e?.response?.data || e)
+                    );
+                }
+            }
         }
-
-        const recipientType = wantsGroup ? "group" : "individual";
-
-        const templateName = payload.template_name || DEFAULT_TEMPLATE_NAME;
-        if (templateName) {
-            await sendWhatsAppTemplate({
-                accessToken: WHATSAPP_ACCESS_TOKEN,
-                phoneNumberId: WHATSAPP_PHONE_NUMBER_ID,
-                to,
-                templateName,
-                templateLang: payload.template_lang || DEFAULT_TEMPLATE_LANG,
-                bodyParams: payload.template_params || [],
-                urlButtonSuffixes: payload.template_url_button_suffixes || [],
-                recipientType,
-            });
-            return res.status(200).json({ ok: true, mode: "template", recipientType });
-        }
-
-        const text = buildTextFromCoolify(payload);
-        await sendWhatsAppText({
-            accessToken: WHATSAPP_ACCESS_TOKEN,
-            phoneNumberId: WHATSAPP_PHONE_NUMBER_ID,
-            to,
-            body: text,
-            recipientType,
-        });
-
-        return res.status(200).json({ ok: true, mode: "text", recipientType });
-    } catch (e: any) {
-        console.error("WhatsApp relay error:", e?.response?.data || e?.message || e);
-        return res.status(502).json({ error: "Failed to deliver to WhatsApp", details: e?.response?.data || e?.message || String(e) });
+    } catch (e) {
+        console.error("Eroare procesare webhook:", e);
     }
 });
 
-app.listen(PORT, () => {
-    console.log(`Coolify → WhatsApp relay running on :${PORT}`);
-});
+// Helper: trimite text prin Graph API
+async function sendText(to: string, message: string) {
+    const url = `https://graph.facebook.com/v20.0/${PHONE_NUMBER_ID}/messages`;
+    await axios.post(
+        url,
+        {
+            messaging_product: "whatsapp",
+            to,
+            type: "text",
+            text: { body: message, preview_url: false },
+        },
+        {
+            headers: {
+                Authorization: `Bearer ${WABA_TOKEN}`,
+                "Content-Type": "application/json",
+            },
+            timeout: 15000,
+        }
+    );
+}
+
+app.get("/", (_req, res) => res.send("OK"));
+app.listen(PORT, () => console.log(`WABA webhook on http://0.0.0.0:${PORT}`));
