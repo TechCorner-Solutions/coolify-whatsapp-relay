@@ -2,7 +2,7 @@ import express, { Request, Response } from "express";
 import dotenv from "dotenv";
 import crypto from "crypto";
 import axios from "axios";
-import { lokiLogger } from "./logger";
+import logger from "./logger";
 
 dotenv.config();
 
@@ -13,7 +13,6 @@ const WABA_TOKEN = process.env.WABA_TOKEN!;
 const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID!;
 const APP_SECRET = process.env.APP_SECRET; // opțional
 
-// păstrăm raw body pt. validarea semnăturii
 app.use(
     express.json({
         verify: (req: any, _res, buf) => {
@@ -22,7 +21,6 @@ app.use(
     })
 );
 
-// --- GET /webhook -> verificare (hub.challenge)
 app.get("/webhook", (req: Request, res: Response) => {
     const mode = req.query["hub.mode"];
     const token = req.query["hub.verify_token"];
@@ -34,25 +32,21 @@ app.get("/webhook", (req: Request, res: Response) => {
     return res.sendStatus(403);
 });
 
-// --- POST /webhook -> primire evenimente
 app.post("/webhook", (req: any, res: Response) => {
-    // (opțional) validăm semnătura X-Hub-Signature-256
     if (APP_SECRET) {
         const signature = req.get("x-hub-signature-256") || "";
         const expected =
             "sha256=" +
             crypto.createHmac("sha256", APP_SECRET).update(req.rawBody).digest("hex");
         if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
-            lokiLogger.warn("invalid_signature", { path: "/webhook" }, { route: "/webhook" });
+            logger.warn("invalid_signature", { path: "/webhook" });
             return res.sendStatus(401);
         }
     }
 
-    // răspundem imediat către Meta
     res.sendStatus(200);
-    lokiLogger.info("webhook_received", { headers: req.headers, body: req.body }, { route: "/webhook" }).catch(() => {});
+    logger.info("webhook_received", { headers: req.headers, body: req.body });
 
-    // logica ta: extragem mesaje și răspundem/route-uim mai departe
     try {
         const entry = req.body?.entry?.[0];
         const change = entry?.changes?.[0];
@@ -61,34 +55,24 @@ app.post("/webhook", (req: any, res: Response) => {
         const messages = value?.messages;
         if (Array.isArray(messages)) {
             for (const msg of messages) {
-                const from = msg.from; // wa_id al expeditorului
+                const from = msg.from;
                 const text = msg.text?.body || "";
 
-                lokiLogger.info("message_in", { from, text, msg_type: msg.type }, { event: "message_in" }).catch(() => {});
+                logger.info("message_in", { from, text, msg_type: msg.type });
 
-                // // exemplu: eco-reply
+                // // eco reply example
                 // if (text) {
                 //     sendText(from, `Am primit: ${text}`)
-                //         .then(() => {
-                //             lokiLogger.info("message_out_ok", { to: from, text }, { event: "message_out" }).catch(() => {});
-                //         })
-                //         .catch((e) => {
-                //             console.error("Eroare la trimitere raspuns:", e?.response?.data || e);
-                //             lokiLogger.error(
-                //                 "message_out_fail",
-                //                 { to: from, error: e?.response?.data || e?.message || String(e) },
-                //                 { event: "message_out" }
-                //             ).catch(() => {});
-                //         });
+                //       .then(() => logger.info("message_out_ok", { to: from, text }))
+                //       .catch((e) => logger.error("message_out_fail", { to: from, error: e?.response?.data || e?.message || String(e) }));
                 // }
             }
         }
     } catch (e) {
-        lokiLogger.error("webhook_processing_failed", { error: (e as any)?.message || String(e) }, { event: "webhook_processing_failed" }).catch(() => {});
+        logger.error("webhook_processing_failed", { error: (e as any)?.message || String(e) });
     }
 });
 
-// Helper: trimite text prin Graph API
 async function sendText(to: string, message: string) {
     const url = `https://graph.facebook.com/v20.0/${PHONE_NUMBER_ID}/messages`;
     await axios.post(
@@ -110,4 +94,4 @@ async function sendText(to: string, message: string) {
 }
 
 app.get("/", (_req, res) => res.send("OK"));
-app.listen(PORT, () => console.log(`WABA webhook on http://0.0.0.0:${PORT}`));
+app.listen(PORT, () => logger.info(`WABA webhook on :${PORT}`));

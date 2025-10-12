@@ -1,75 +1,107 @@
-import axios from "axios";
+import winston from "winston";
+import LokiTransport from "winston-loki";
 
-const LOKI_URL = process.env.LOKI_URL; // ex: http://loki:3100/loki/api/v1/push
-const LOKI_USER = process.env.LOKI_USER;
-const LOKI_PASS = process.env.LOKI_PASS;
+const {
+    LOKI_URL,
+    LOKI_BASIC_AUTH,
+    LOKI_USERNAME,
+    LOKI_PASSWORD,
+    NODE_ENV,
+    APP_NAME,
+} = process.env;
 
-let DEFAULT_LABELS: Record<string, string> = { app: "NS-notify-api" };
-try {
-    if (process.env.LOKI_LABELS) {
-        const parsed = JSON.parse(process.env.LOKI_LABELS);
-        if (parsed && typeof parsed === "object") {
-            DEFAULT_LABELS = { ...DEFAULT_LABELS, ...parsed };
-        }
-    }
-} catch {
-    // invalid JSON, keep defaults
-}
-
-type LokiStream = {
-    stream: Record<string, string>;
-    values: [string, string][];
+const commonLabels = {
+    app: APP_NAME || "coolify-whatsapp-relay",
+    env: NODE_ENV || "development",
 };
 
-function nowNs(): string {
-    return (BigInt(Date.now()) * 1_000_000n).toString();
-}
+const truncate = (str: unknown, max = 600) => {
+    if (typeof str !== "string") return str as any;
+    return str.length > max ? `${str.slice(0, max)}…[truncated]` : str;
+};
 
-async function pushToLoki(lines: string[], labels?: Record<string, string>) {
-    if (!LOKI_URL || lines.length === 0) return;
+const cleanMeta = (meta: any) => {
+    if (!meta || typeof meta !== "object") return meta;
 
-    const stream: LokiStream = {
-        stream: { ...DEFAULT_LABELS, ...(labels || {}) },
-        values: lines.map((l) => [nowNs(), l]),
-    };
-
-    try {
-        await axios.post(
-            LOKI_URL,
-            { streams: [stream] },
-            {
-                headers: { "Content-Type": "application/json" },
-                auth: LOKI_USER && LOKI_PASS ? { username: LOKI_USER, password: LOKI_PASS } : undefined,
-                timeout: 5000,
-            }
-        );
-    } catch {
-        // non-blocking
-    }
-}
-
-function line(level: "info" | "error" | "warn" | "debug", msg: string, extra?: unknown) {
-    const payload: Record<string, unknown> = {
+    const {
+        stack,
+        sql,
+        sqlMessage,
+        message,
         level,
-        msg,
-        time: new Date().toISOString(),
-    };
-    if (extra !== undefined) payload.extra = extra;
-    return JSON.stringify(payload);
+        timestamp,
+        ...rest
+    } = meta;
+
+    const cleaned: Record<string, unknown> = { ...rest };
+
+    if (sqlMessage) cleaned.sqlMessage = truncate(sqlMessage, 400);
+    if (sql) cleaned.sql = truncate(sql, 400);
+
+    if (meta.code) cleaned.code = meta.code;
+    if (meta.number !== undefined) cleaned.number = meta.number;
+    if (meta.state !== undefined) cleaned.state = meta.state;
+    if (meta.class !== undefined) cleaned.class = meta.class;
+    if (meta.lineNumber !== undefined) cleaned.lineNumber = meta.lineNumber;
+    if (meta.serverName) cleaned.serverName = meta.serverName;
+
+    if (stack) cleaned.stack = truncate(String(stack).split("\n").slice(0, 2).join("\n"), 400);
+
+    return cleaned;
+};
+
+const prettyConsoleFormat = winston.format.printf(({ level, message, timestamp, ...meta }) => {
+    const cleaned = cleanMeta(meta);
+    const metaStr = cleaned && Object.keys(cleaned).length ? ` ${JSON.stringify(cleaned)}` : "";
+    return `${timestamp} [${level}]: ${message}${metaStr}`;
+});
+
+const baseFormat = winston.format.combine(
+    winston.format.timestamp()
+);
+
+const consoleFormat = winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.colorize(),
+    prettyConsoleFormat
+);
+
+const transports: winston.transport[] = [
+    new winston.transports.Console({
+        level: NODE_ENV === "production" ? "info" : "debug",
+        format: consoleFormat,
+    }),
+];
+
+if (LOKI_URL) {
+    transports.push(
+        new LokiTransport({
+            host: LOKI_URL,
+            labels: commonLabels,
+            json: true,
+            gracefulShutdown: true,
+            batching: true,
+            interval: 5,
+            timeout: 2000,
+            format: winston.format.combine(
+                baseFormat,
+                winston.format((info) => {
+                    const { message, ...meta } = info as any;
+                    return {
+                        ...info,
+                        message,
+                        ...cleanMeta(meta),
+                    };
+                })()
+            ),
+        })
+    );
 }
 
-export const lokiLogger = {
-    info: (msg: string, extra?: unknown, labels?: Record<string, string>) =>
-        pushToLoki([line("info", msg, extra)], labels),
-    warn: (msg: string, extra?: unknown, labels?: Record<string, string>) =>
-        pushToLoki([line("warn", msg, extra)], labels),
-    error: (msg: string, extra?: unknown, labels?: Record<string, string>) =>
-        pushToLoki([line("error", msg, extra)], labels),
-    debug: (msg: string, extra?: unknown, labels?: Record<string, string>) =>
-        pushToLoki([line("debug", msg, extra)], labels),
+const logger = winston.createLogger({
+    level: NODE_ENV === "production" ? "info" : "debug",
+    defaultMeta: commonLabels,
+    transports,
+});
 
-    batch: (entries: Array<{ level?: "info" | "error" | "warn" | "debug"; msg: string; extra?: unknown }>, labels?: Record<string, string>) => {
-        const lines = entries.map(e => line(e.level || "info", e.msg, e.extra));
-        return pushToLoki(lines, labels);
-    }
-};
+export default logger;
