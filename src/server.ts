@@ -34,6 +34,7 @@ app.get("/webhook", (req: Request, res: Response) => {
 });
 
 app.post("/webhook", (req: any, res: Response) => {
+    logger.debug("webhook_received", { headers: req.headers, body: req.body });
     if (APP_SECRET) {
         const signature = req.get("x-hub-signature-256") || "";
         const expected =
