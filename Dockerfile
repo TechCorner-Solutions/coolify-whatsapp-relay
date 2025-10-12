@@ -6,6 +6,7 @@ COPY tsconfig.json ./
 RUN npm ci
 
 COPY src ./src
+COPY routes ./routes
 RUN npm run build
 
 ENV NODE_ENV=production
