@@ -4,7 +4,7 @@ const LOKI_URL = process.env.LOKI_URL; // ex: http://loki:3100/loki/api/v1/push
 const LOKI_USER = process.env.LOKI_USER;
 const LOKI_PASS = process.env.LOKI_PASS;
 
-let DEFAULT_LABELS: Record<string, string> = { app: "whatsapp-webhook" };
+let DEFAULT_LABELS: Record<string, string> = { app: "NS-notify-api" };
 try {
     if (process.env.LOKI_LABELS) {
         const parsed = JSON.parse(process.env.LOKI_LABELS);
@@ -43,10 +43,8 @@ async function pushToLoki(lines: string[], labels?: Record<string, string>) {
                 timeout: 5000,
             }
         );
-    } catch (e: any) {
-        // don't throw; logger must be non-blocking
-        // optionally console.warn to local logs
-        // console.warn("Loki push failed:", e?.response?.status, e?.response?.data || e?.message || e);
+    } catch {
+        // non-blocking
     }
 }
 
@@ -70,7 +68,6 @@ export const lokiLogger = {
     debug: (msg: string, extra?: unknown, labels?: Record<string, string>) =>
         pushToLoki([line("debug", msg, extra)], labels),
 
-    // batch helper if needed later
     batch: (entries: Array<{ level?: "info" | "error" | "warn" | "debug"; msg: string; extra?: unknown }>, labels?: Record<string, string>) => {
         const lines = entries.map(e => line(e.level || "info", e.msg, e.extra));
         return pushToLoki(lines, labels);
