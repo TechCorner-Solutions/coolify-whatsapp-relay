@@ -2,6 +2,7 @@ import express, { Request, Response } from "express";
 import dotenv from "dotenv";
 import crypto from "crypto";
 import axios from "axios";
+import { lokiLogger } from "./logger";
 
 dotenv.config();
 
@@ -42,13 +43,14 @@ app.post("/webhook", (req: any, res: Response) => {
             "sha256=" +
             crypto.createHmac("sha256", APP_SECRET).update(req.rawBody).digest("hex");
         if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
-            console.warn("Semnătură invalidă");
+            lokiLogger.warn("invalid_signature", { path: "/webhook" }, { route: "/webhook" });
             return res.sendStatus(401);
         }
     }
 
     // răspundem imediat către Meta
     res.sendStatus(200);
+    lokiLogger.info("webhook_received", { headers: req.headers, body: req.body }, { route: "/webhook" }).catch(() => {});
 
     // logica ta: extragem mesaje și răspundem/route-uim mai departe
     try {
@@ -62,18 +64,27 @@ app.post("/webhook", (req: any, res: Response) => {
                 const from = msg.from; // wa_id al expeditorului
                 const text = msg.text?.body || "";
 
-                console.log("Mesaj primit de la", from, ":", text);
+                lokiLogger.info("message_in", { from, text, msg_type: msg.type }, { event: "message_in" }).catch(() => {});
 
-                // exemplu: eco-reply
-                if (text) {
-                    sendText(from, `Am primit: ${text}`).catch((e) =>
-                        console.error("Eroare la trimitere raspuns:", e?.response?.data || e)
-                    );
-                }
+                // // exemplu: eco-reply
+                // if (text) {
+                //     sendText(from, `Am primit: ${text}`)
+                //         .then(() => {
+                //             lokiLogger.info("message_out_ok", { to: from, text }, { event: "message_out" }).catch(() => {});
+                //         })
+                //         .catch((e) => {
+                //             console.error("Eroare la trimitere raspuns:", e?.response?.data || e);
+                //             lokiLogger.error(
+                //                 "message_out_fail",
+                //                 { to: from, error: e?.response?.data || e?.message || String(e) },
+                //                 { event: "message_out" }
+                //             ).catch(() => {});
+                //         });
+                // }
             }
         }
     } catch (e) {
-        console.error("Eroare procesare webhook:", e);
+        lokiLogger.error("webhook_processing_failed", { error: (e as any)?.message || String(e) }, { event: "webhook_processing_failed" }).catch(() => {});
     }
 });
 
