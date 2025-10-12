@@ -2,7 +2,7 @@ import express, { Request, Response } from "express";
 import dotenv from "dotenv";
 import crypto from "crypto";
 import axios from "axios";
-import logger from "./logger";
+import logger from "./logger.js";
 
 dotenv.config();
 
@@ -27,6 +27,7 @@ app.get("/webhook", (req: Request, res: Response) => {
     const challenge = req.query["hub.challenge"];
 
     if (mode === "subscribe" && token === VERIFY_TOKEN) {
+        logger.info("webhook_verified", { path: "/webhook", mode, token });
         return res.status(200).send(challenge);
     }
     return res.sendStatus(403);
