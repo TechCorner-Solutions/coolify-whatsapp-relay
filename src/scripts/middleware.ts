@@ -5,12 +5,14 @@ export function verifyToken(req: Request, res: Response, next: NextFunction) {
     // Permite accesul dacă user-agent este "facebookexternalua"
     const ua = req.header("user-agent") || "";
     if (ua.toLowerCase() === "facebookexternalua") {
+        logger.info("Access granted to Facebook external user agent");
         return next();
     }
 
     const token = process.env.VERIFY_TOKEN;
 
     if (!token) {
+        logger.error("VERIFY_TOKEN is not configured");
         return res.status(500).json({ error: "VERIFY_TOKEN is not configured" });
     }
 
