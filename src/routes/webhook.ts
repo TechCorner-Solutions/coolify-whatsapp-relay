@@ -21,12 +21,6 @@ router
     })
     // Recepție evenimente webhook
     .post(verifyToken, (_req: Request, res: Response) => {
-        logger.info("Received webhook", {
-            body: _req.body,
-            headers: _req.headers,
-            query: _req.query,
-            params: _req.params,
-        });
         return res.status(200).json({ received: true });
     });
 
