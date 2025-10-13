@@ -3,7 +3,6 @@ import logger from "../logger.js";
 
 export function verifyToken(req: Request, res: Response, next: NextFunction) {
     const token = process.env.VERIFY_TOKEN;
-    logger.info("Verifying token", { token });
     if (!token) {
         logger.error("VERIFY_TOKEN is not configured");
         return res.status(500).json({ error: "VERIFY_TOKEN is not configured" });
@@ -12,6 +11,8 @@ export function verifyToken(req: Request, res: Response, next: NextFunction) {
     const queryToken =
         (req.query["hub.verify_token"] as string) ||
         (req.query.verify_token as string);
+
+    logger.info("Verifying token", { tokens: {queryToken, token} });
 
     if (queryToken !== token) {
         logger.error("Unauthorized access attempt", {
