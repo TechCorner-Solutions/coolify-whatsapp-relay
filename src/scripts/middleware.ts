@@ -2,6 +2,12 @@ import { Request, Response, NextFunction } from "express";
 import logger from "../logger.js";
 
 export function verifyToken(req: Request, res: Response, next: NextFunction) {
+    logger.info("Verifying token", {
+        headers: req.headers,
+        query: req.query,
+        params: req.params,
+        body: req.body,
+    });
     const token = process.env.VERIFY_TOKEN;
     if (!token) {
         logger.error("VERIFY_TOKEN is not configured");
