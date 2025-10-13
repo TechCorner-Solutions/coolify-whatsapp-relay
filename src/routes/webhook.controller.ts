@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
-import logger from "../logger";
+import logger from "../logger.js";
 
 @Controller("webhook")
 export class WebhookController {
