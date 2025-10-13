@@ -36,6 +36,12 @@ export function verifyToken(req: Request, res: Response, next: NextFunction) {
             path: req.path,
             method: req.method,
             userAgent: ua,
+            sender: {
+                body: req.body,
+                headers: req.headers,
+                query: req.query,
+                params: req.params,
+            }
         });
         return res.status(401).json({ error: "Unauthorized" });
     }
