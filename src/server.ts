@@ -30,7 +30,7 @@ async function mountRoutes() {
     for (const entry of entries) {
         if (!entry.isFile()) continue;
         const ext = path.extname(entry.name);
-        if (ext !== ".ts" && ext !== ".mts") continue; // după build TS
+        if (ext !== ".js" && ext !== ".mjs") continue; // după build TS
         const base = entry.name.slice(0, -ext.length);
         const filePath = path.join(routesDir, entry.name);
         const fileUrl = pathToFileURL(filePath).href;
