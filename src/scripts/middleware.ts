@@ -13,11 +13,8 @@ export function verifyToken(req: Request, res: Response, next: NextFunction) {
         (req.query["hub.verify_token"] as string) ||
         (req.query.verify_token as string);
 
-    const provided = queryToken;
-
-    if (provided !== token) {
+    if (queryToken !== token) {
         logger.error("Unauthorized access attempt", {
-            provided,
             token,
             queryToken,
         });
