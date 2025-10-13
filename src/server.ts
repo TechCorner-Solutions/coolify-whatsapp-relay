@@ -1,7 +1,7 @@
 import express from "express";
 import dotenv from "dotenv";
 import logger from "./logger.js";
-import { createNestSubApp } from "./nest-app.js";
+import webhookRouter from "./routes/webhook.js";
 
 dotenv.config();
 
@@ -16,7 +16,7 @@ app.use(
     })
 );
 
-await createNestSubApp(app, "/api");
+app.use("/api/webhook", webhookRouter);
 
 app.get("/", (_req, res) => res.send("OK"));
 app.listen(PORT, () => logger.info(`WABA webhook on :${PORT}`));
