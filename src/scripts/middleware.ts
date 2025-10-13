@@ -1,8 +1,11 @@
 import { Request, Response, NextFunction } from "express";
+import logger from "../logger.js";
 
 export function verifyToken(req: Request, res: Response, next: NextFunction) {
     const token = process.env.VERIFY_TOKEN;
+    logger.info("Verifying token", { token });
     if (!token) {
+        logger.error("VERIFY_TOKEN is not configured");
         return res.status(500).json({ error: "VERIFY_TOKEN is not configured" });
     }
 
@@ -20,6 +23,12 @@ export function verifyToken(req: Request, res: Response, next: NextFunction) {
     const provided = bearer || queryToken;
 
     if (provided !== token) {
+        logger.error("Unauthorized access attempt", {
+            provided,
+            token,
+            authHeader,
+            queryToken,
+        });
         return res.status(401).json({ error: "Unauthorized" });
     }
 
