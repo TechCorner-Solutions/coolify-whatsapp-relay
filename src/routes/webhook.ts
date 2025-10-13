@@ -8,13 +8,11 @@ router
     .route("/facebook")
     // Verificare webhook (Meta) – răspunde cu hub.challenge dacă tokenul e valid
     .get(verifyToken, (req: Request, res: Response) => {
-        logger.info("Verifying webhook");
         const challenge =
             (req.query["hub.challenge"] as string) ||
             (req.query.challenge as string) ||
             "";
         if (challenge) {
-            logger.info("Webhook verified");
             return res.status(200).send(challenge);
         }
         return res.status(200).send("OK");
@@ -23,5 +21,15 @@ router
     .post(verifyToken, (_req: Request, res: Response) => {
         return res.status(200).json({ received: true });
     });
+
+router.route("/whatsapp").post(verifyToken, (_req: Request, res: Response) => {
+    logger.info("WhatsApp webhook received", {
+        body: _req.body,
+        headers: _req.headers,
+        query: _req.query,
+        params: _req.params,
+    });
+    return res.status(200).json({ received: true });
+})
 
 export default router;
